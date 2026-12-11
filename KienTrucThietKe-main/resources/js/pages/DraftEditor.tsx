@@ -74,6 +74,7 @@ export function DraftEditor({
     const [busy, setBusy] = useState(false);
     const [success, setSuccess] = useState("");
     const [created, setCreated] = useState<Ticket | null>(null);
+    const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
     // AI Copilot state
     const [aiSuggestion, setAiSuggestion] = useState<{
@@ -268,6 +269,19 @@ export function DraftEditor({
             );
             setCreated(saved.data);
             current = saved.data;
+            if (!ticket && pendingFiles.length > 0) {
+                for (const file of pendingFiles) {
+                    const form = new FormData();
+                    form.set("file", file);
+                    form.set("version", String(current.version));
+                    await api(
+                        "/tickets/" + current.id + "/attachments",
+                        "POST",
+                        form,
+                    );
+                }
+                setPendingFiles([]);
+            }
             if (submit)
                 current = (
                     await api<{ data: Ticket }>(
@@ -579,10 +593,97 @@ export function DraftEditor({
                                 done={() => reload?.()}
                             />
                         ) : (
-                            <p className="muted">
-                                Lưu bản nháp trước để tải lên tối đa 3 tệp
-                                PDF/JPG/PNG/Word.
-                            </p>
+                            <div style={{ display: "grid", gap: 10 }}>
+                                <p className="muted" style={{ margin: 0 }}>
+                                    Chọn tối đa 3 tệp minh chứng (PDF, JPG, PNG,
+                                    DOC, DOCX · tối đa 5MB/tệp). Hệ thống sẽ tải
+                                    lên cùng lúc khi bạn lưu hoặc gửi hồ sơ.
+                                </p>
+                                <label
+                                    style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        padding: "10px 12px",
+                                        border: "1px dashed var(--sv-border, #cbd5e1)",
+                                        borderRadius: 10,
+                                        cursor: "pointer",
+                                        fontWeight: 600,
+                                        fontSize: 13,
+                                    }}
+                                >
+                                    ＋ Chọn ảnh / tệp minh chứng
+                                    <input
+                                        type="file"
+                                        hidden
+                                        multiple
+                                        accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                        onChange={(e) => {
+                                            const picked = Array.from(
+                                                e.target.files || [],
+                                            );
+                                            if (!picked.length) return;
+                                            setPendingFiles((prev) =>
+                                                [...prev, ...picked].slice(
+                                                    0,
+                                                    3,
+                                                ),
+                                            );
+                                            e.target.value = "";
+                                        }}
+                                    />
+                                </label>
+                                {pendingFiles.length > 0 && (
+                                    <div style={{ display: "grid", gap: 6 }}>
+                                        {pendingFiles.map((f, idx) => (
+                                            <div
+                                                key={`${f.name}-${idx}`}
+                                                style={{
+                                                    display: "flex",
+                                                    justifyContent:
+                                                        "space-between",
+                                                    alignItems: "center",
+                                                    gap: 8,
+                                                    padding: "6px 10px",
+                                                    borderRadius: 8,
+                                                    background:
+                                                        "var(--sv-surface-subtle, #f8fafc)",
+                                                    fontSize: 12,
+                                                }}
+                                            >
+                                                <span
+                                                    style={{
+                                                        overflow: "hidden",
+                                                        textOverflow:
+                                                            "ellipsis",
+                                                        whiteSpace: "nowrap",
+                                                    }}
+                                                >
+                                                    📎 {f.name} (
+                                                    {Math.ceil(f.size / 1024)}{" "}
+                                                    KB)
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    className="text-button"
+                                                    onClick={() =>
+                                                        setPendingFiles(
+                                                            (prev) =>
+                                                                prev.filter(
+                                                                    (_, i) =>
+                                                                        i !==
+                                                                        idx,
+                                                                ),
+                                                        )
+                                                    }
+                                                >
+                                                    Xóa
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         )}
                     </section>
                     <section className="card soft">

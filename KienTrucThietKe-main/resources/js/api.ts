@@ -56,6 +56,7 @@ export async function api<T>(
         throw new ApiError(
             response.status,
             body.message ||
+                body.detail ||
                 ({
                     401: "Vui lòng đăng nhập.",
                     403: "Bạn không có quyền truy cập.",

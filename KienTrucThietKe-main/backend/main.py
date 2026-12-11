@@ -1283,6 +1283,63 @@ def auto_assign_ticket(ticket_id: int, user: dict = Depends(require_auth)):
     return {"data": updated, "message": reason}
 
 
+ALLOWED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"}
+MAX_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_FILES_PER_ITEM = 3
+
+
+@app.post("/api/tickets/{ticket_id}/attachments")
+async def upload_attachment(ticket_id: int, request: Request, user: dict = Depends(require_auth)):
+    form = await request.form()
+    file = form.get("file")
+    message_id_raw = form.get("message_id")
+    message_id = int(message_id_raw) if message_id_raw else None
+
+    if not file or not hasattr(file, "filename"):
+        raise HTTPException(status_code=422, detail="Vui lòng chọn tệp để tải lên.")
+
+    filename = file.filename
+    ext = os.path.splitext(filename)[1].lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=422, detail="Định dạng không hỗ trợ. Chỉ cho phép PDF, JPG, PNG, DOC, DOCX.")
+
+    conn, db_type = get_connection()
+    c = conn.cursor()
+
+    max_mb = int(get_setting(c, "max_file_mb", "5") or 5)
+    content = await file.read()
+    size = len(content)
+    if size <= 0 or size > max_mb * 1024 * 1024:
+        conn.close()
+        raise HTTPException(status_code=422, detail=f"Dung lượng tệp phải lớn hơn 0 và tối đa {max_mb} MB.")
+
+    if message_id:
+        c.execute("SELECT COUNT(*) FROM attachments WHERE ticket_id = ? AND message_id = ?", (ticket_id, message_id))
+    else:
+        c.execute("SELECT COUNT(*) FROM attachments WHERE ticket_id = ? AND message_id IS NULL", (ticket_id,))
+    if c.fetchone()[0] >= MAX_FILES_PER_ITEM:
+        conn.close()
+        raise HTTPException(status_code=422, detail=f"Chỉ được đính kèm tối đa {MAX_FILES_PER_ITEM} tệp.")
+
+    storage_name = f"{uuid.uuid4()}{ext}"
+    dest_path = os.path.join(UPLOAD_DIR, storage_name)
+    with open(dest_path, "wb") as f_out:
+        f_out.write(content)
+
+    now = datetime.now(timezone.utc).isoformat()
+    c.execute("""
+        INSERT INTO attachments (ticket_id, message_id, uploaded_by, original_name, storage_key, mime_type, size_bytes, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (ticket_id, message_id, user["id"], filename, f"/attachments/{storage_name}", getattr(file, "content_type", "application/octet-stream"), size, now))
+    att_id = c.lastrowid if db_type == "sqlite" else None
+    if not att_id:
+        c.execute("SELECT @@IDENTITY")
+        att_id = int(c.fetchone()[0])
+    conn.commit()
+    conn.close()
+    return {"data": {"id": att_id, "original_name": filename, "mime_type": getattr(file, "content_type", "application/octet-stream"), "size_bytes": size, "url": f"/api/attachments/{att_id}/download"}}
+
+
 @app.post("/api/tickets/{ticket_id}/{action}")
 async def handle_ticket_action(ticket_id: int, action: str, request: Request, user: dict = Depends(require_auth)):
     try:
@@ -1610,63 +1667,7 @@ async def handle_ticket_action(ticket_id: int, action: str, request: Request, us
     return {"data": updated}
 
 
-# ----------------- UPLOAD ATTACHMENTS -----------------
-
-ALLOWED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"}
-MAX_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
-MAX_FILES_PER_ITEM = 3
-
-
-@app.post("/api/tickets/{ticket_id}/attachments")
-async def upload_attachment(ticket_id: int, request: Request, user: dict = Depends(require_auth)):
-    form = await request.form()
-    file = form.get("file")
-    message_id_raw = form.get("message_id")
-    message_id = int(message_id_raw) if message_id_raw else None
-
-    if not file or not hasattr(file, "filename"):
-        raise HTTPException(status_code=422, detail="Vui lòng chọn tệp để tải lên.")
-
-    filename = file.filename
-    ext = os.path.splitext(filename)[1].lower()
-    if ext not in ALLOWED_EXTENSIONS:
-        raise HTTPException(status_code=422, detail="Định dạng không hỗ trợ. Chỉ cho phép PDF, JPG, PNG, DOC, DOCX.")
-
-    conn, db_type = get_connection()
-    c = conn.cursor()
-
-    max_mb = int(get_setting(c, "max_file_mb", "5") or 5)
-    content = await file.read()
-    size = len(content)
-    if size <= 0 or size > max_mb * 1024 * 1024:
-        conn.close()
-        raise HTTPException(status_code=422, detail=f"Dung lượng tệp phải lớn hơn 0 và tối đa {max_mb} MB.")
-
-    if message_id:
-        c.execute("SELECT COUNT(*) FROM attachments WHERE ticket_id = ? AND message_id = ?", (ticket_id, message_id))
-    else:
-        c.execute("SELECT COUNT(*) FROM attachments WHERE ticket_id = ? AND message_id IS NULL", (ticket_id,))
-    if c.fetchone()[0] >= MAX_FILES_PER_ITEM:
-        conn.close()
-        raise HTTPException(status_code=422, detail=f"Chỉ được đính kèm tối đa {MAX_FILES_PER_ITEM} tệp.")
-
-    storage_name = f"{uuid.uuid4()}{ext}"
-    dest_path = os.path.join(UPLOAD_DIR, storage_name)
-    with open(dest_path, "wb") as f_out:
-        f_out.write(content)
-
-    now = datetime.now(timezone.utc).isoformat()
-    c.execute("""
-        INSERT INTO attachments (ticket_id, message_id, uploaded_by, original_name, storage_key, mime_type, size_bytes, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    """, (ticket_id, message_id, user["id"], filename, f"/attachments/{storage_name}", getattr(file, "content_type", "application/octet-stream"), size, now))
-    att_id = c.lastrowid if db_type == "sqlite" else None
-    if not att_id:
-        c.execute("SELECT @@IDENTITY")
-        att_id = int(c.fetchone()[0])
-    conn.commit()
-    conn.close()
-    return {"data": {"id": att_id, "original_name": filename, "mime_type": getattr(file, "content_type", "application/octet-stream"), "size_bytes": size, "url": f"/api/attachments/{att_id}/download"}}
+# ----------------- DOWNLOAD / DELETE ATTACHMENTS -----------------
 
 
 @app.get("/api/attachments/{att_id}/download")
