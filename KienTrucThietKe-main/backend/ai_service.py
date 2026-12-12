@@ -1,4 +1,57 @@
+import json
+import os
 import re
+import urllib.error
+import urllib.request
+
+
+def _get_gemini_api_key() -> str:
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if key:
+        return key
+    env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+    if os.path.exists(env_path):
+        try:
+            with open(env_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    if k.strip() == "GEMINI_API_KEY":
+                        return v.strip().strip('"').strip("'")
+        except OSError:
+            pass
+    return ""
+
+
+def _call_gemini(prompt: str, system_instruction: str) -> str | None:
+    api_key = _get_gemini_api_key()
+    if not api_key:
+        return None
+    payload = json.dumps({
+        "system_instruction": {"parts": [{"text": system_instruction}]},
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 600},
+    }).encode("utf-8")
+    for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            parts = body.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+            text = "".join(p.get("text", "") for p in parts).strip()
+            if text:
+                return text
+        except Exception:
+            continue
+    return None
 
 CATEGORIES_MAP = {
     "HOC_BONG": {
@@ -109,9 +162,25 @@ def ai_check_spam_or_duplicate(title: str, description: str, existing_tickets: l
 
 def ai_chat_assistant(user_name: str, message: str) -> str:
     """
-    Chatbot AI giải đáp và hướng dẫn sinh viên trực tiếp.
+    Chatbot AI giải đáp và hướng dẫn sinh viên trực tiếp (ưu tiên Gemini API, fallback nội bộ).
     """
+    system_prompt = (
+        f"Bạn là Trợ lý AI thân thiện của Cổng tiếp nhận phản ánh & kiến nghị sinh viên (Student Voice). "
+        f"Người dùng đang trò chuyện tên là {user_name}. "
+        "Hãy trả lời tự nhiên, lịch sự, ngắn gọn bằng tiếng Việt cho mọi câu hỏi (cả giao tiếp đời thường lẫn nghiệp vụ trường học). "
+        "Nếu sinh viên hỏi về gửi đơn: hướng dẫn vào mục 'Tạo phản ánh', chọn loại (Phản ánh/Kiến nghị), đính kèm tối đa 3 tệp (PDF/Ảnh/Word <= 5MB), có thể bật 'Gửi ẩn danh', theo dõi tiến độ realtime và đánh giá 1-5 sao sau khi có kết quả."
+    )
+    gemini_reply = _call_gemini(message, system_prompt)
+    if gemini_reply:
+        return gemini_reply
+
     msg = message.lower().strip()
+    if any(k in msg for k in ["ăn cơm", "khỏe không", "có mệt không"]):
+        return f"Cảm ơn {user_name} đã hỏi thăm! Tôi là trợ lý AI nên lúc nào cũng tràn đầy năng lượng để hỗ trợ bạn. Bạn cần hỏi thêm về quy trình gửi phản ánh hay điều gì khác không?"
+
+    if any(k in msg for k in ["cảm ơn", "thank"]):
+        return f"Không có chi {user_name}! Nếu cần hỗ trợ thêm bất kỳ lúc nào, bạn cứ nhắn cho tôi nhé."
+
     if any(k in msg for k in ["chào", "hello", "hi", "bạn là ai"]):
         return f"Xin chào {user_name}! Tôi là Trợ lý AI của Cổng tiếp nhận phản ánh & kiến nghị sinh viên. Tôi có thể giúp bạn hướng dẫn nộp đơn, tra cứu quy trình xử lý, hoặc giải đáp các thắc mắc về học bổng, KTX, lịch học và cơ sở vật chất."
     

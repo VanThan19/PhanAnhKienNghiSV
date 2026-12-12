@@ -77,13 +77,7 @@ export function DraftEditor({
     const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
     // AI Copilot state
-    const [aiSuggestion, setAiSuggestion] = useState<{
-        category_id: number;
-        category_name: string;
-        confidence: number;
-    } | null>(null);
     const [dupWarning, setDupWarning] = useState<string | null>(null);
-    const [aiBusy, setAiBusy] = useState(false);
     const [rewriteBusy, setRewriteBusy] = useState(false);
 
     // Voice-to-Text state
@@ -93,19 +87,11 @@ export function DraftEditor({
 
     useEffect(() => {
         if (title.trim().length < 5 && description.trim().length < 10) {
-            setAiSuggestion(null);
             setDupWarning(null);
             return;
         }
         const timer = setTimeout(async () => {
             try {
-                const cls = await api<{
-                    category_id: number;
-                    category_name: string;
-                    confidence: number;
-                }>("/ai/classify", "POST", { title, description });
-                setAiSuggestion(cls);
-
                 const dup = await api<{
                     is_spam: boolean;
                     is_duplicate?: boolean;
@@ -129,27 +115,6 @@ export function DraftEditor({
         if (found) {
             setCategory(String(found.id));
             setRelatedDep(String(found.default_department_id));
-        }
-    }
-
-    async function runAiClassify() {
-        setAiBusy(true);
-        try {
-            const cls = await api<{
-                category_id: number;
-                category_name: string;
-                confidence: number;
-            }>("/ai/classify", "POST", { title, description });
-            setAiSuggestion(cls);
-            setCategory(String(cls.category_id));
-            const found = directory.categories.find(
-                (c) => c.id === cls.category_id,
-            );
-            if (found && !relatedDep) {
-                setRelatedDep(String(found.default_department_id));
-            }
-        } finally {
-            setAiBusy(false);
         }
     }
 
@@ -309,7 +274,7 @@ export function DraftEditor({
         <>
             <PageHead
                 title={ticket ? "Chỉnh sửa bản nháp" : "Tạo hồ sơ mới"}
-                subtitle="Hỗ trợ mẫu nhanh, AI gợi ý phân loại, nhập giọng nói và chế độ ẩn danh."
+                subtitle="Hỗ trợ mẫu nhanh, kiểm tra trùng lặp, nhập giọng nói và chế độ ẩn danh."
             />
             <div className="detail-grid">
                 <section className="card">
@@ -360,36 +325,6 @@ export function DraftEditor({
                             />
                         </label>
 
-                        {aiSuggestion && (
-                            <div className="sv-ai-box">
-                                <span>
-                                    <Sparkles
-                                        size={14}
-                                        style={{
-                                            display: "inline",
-                                            marginRight: 6,
-                                            color: "var(--sv-primary)",
-                                        }}
-                                    />
-                                    AI gợi ý danh mục:{" "}
-                                    <strong>{aiSuggestion.category_name}</strong>{" "}
-                                    ({Math.round(aiSuggestion.confidence * 100)}
-                                    %)
-                                </span>
-                                <button
-                                    type="button"
-                                    className="secondary compact"
-                                    onClick={() => {
-                                        setCategory(
-                                            String(aiSuggestion.category_id),
-                                        );
-                                    }}
-                                >
-                                    Áp dụng
-                                </button>
-                            </div>
-                        )}
-
                         {dupWarning && (
                             <div className="sv-ai-box warn">
                                 <span>
@@ -406,26 +341,7 @@ export function DraftEditor({
                         )}
 
                         <label>
-                            <span
-                                style={{
-                                    display: "flex",
-                                    justifyContent: "space-between",
-                                    alignItems: "center",
-                                }}
-                            >
-                                <span>Danh mục</span>
-                                <button
-                                    type="button"
-                                    className="text-button"
-                                    disabled={aiBusy || (!title && !description)}
-                                    onClick={runAiClassify}
-                                    style={{ fontSize: 12 }}
-                                >
-                                    {aiBusy
-                                        ? "AI đang phân tích…"
-                                        : "✨ AI tự chọn danh mục"}
-                                </button>
-                            </span>
+                            Danh mục
                             <select
                                 aria-label="Danh mục"
                                 value={category}

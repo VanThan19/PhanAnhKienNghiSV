@@ -1,11 +1,9 @@
-﻿-- 1. TẠO CƠ SỞ DỮ LIỆU
+﻿
 CREATE DATABASE StudentFeedback;
 GO
 
 USE StudentFeedback;
 GO
-
--- 2. TẠO CÁC BẢNG (TABLES)
 
 -- Bảng Vai trò
 CREATE TABLE roles (

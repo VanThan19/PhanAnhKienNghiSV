@@ -443,7 +443,7 @@ function AdminDialog({
         email: row?.email || "",
         student_code: row?.student_code || "",
         password: "",
-        roles: row?.roles || ["STUDENT"],
+        roles: row?.roles?.length ? [row.roles[0]] : ["STUDENT"],
         name: row?.name || "",
         code: row?.code || "",
         is_active: row?.is_active ?? true,
@@ -520,6 +520,9 @@ function AdminDialog({
                     ? null
                     : values[k];
         });
+        if (entity === "users" && (values.roles as string[])[0] !== "STUDENT") {
+            payload.student_code = null;
+        }
         try {
             await api(
                 "/admin/" + entity + (row ? "/" + row.id : ""),
@@ -563,7 +566,8 @@ function AdminDialog({
                     <>
                         {input("full_name", "Họ và tên")}
                         {input("email", "Email", "email")}
-                        {input("student_code", "Mã sinh viên", "text", false)}
+                        {(values.roles as string[])[0] === "STUDENT" &&
+                            input("student_code", "Mã sinh viên", "text", false)}
                         {input(
                             "password",
                             row
@@ -573,27 +577,20 @@ function AdminDialog({
                             !row,
                         )}
                         <fieldset>
-                            <legend>Vai trò</legend>
+                            <legend>Vai trò (chỉ chọn 1 quyền)</legend>
                             {Object.entries(roleLabels).map(([r, n]) => (
                                 <label className="check" key={r}>
                                     <input
                                         type="checkbox"
-                                        checked={(
-                                            values.roles as string[]
-                                        ).includes(r)}
-                                        onChange={(e) =>
-                                            set(
-                                                "roles",
-                                                e.target.checked
-                                                    ? [
-                                                          ...(values.roles as string[]),
-                                                          r,
-                                                      ]
-                                                    : (
-                                                          values.roles as string[]
-                                                      ).filter((v) => v !== r),
-                                            )
+                                        checked={
+                                            (values.roles as string[])[0] === r
                                         }
+                                        onChange={() => {
+                                            set("roles", [r]);
+                                            if (r !== "STUDENT") {
+                                                set("student_code", "");
+                                            }
+                                        }}
                                     />
                                     {n}
                                 </label>

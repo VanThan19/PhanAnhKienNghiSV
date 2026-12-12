@@ -7,6 +7,8 @@ export type User = {
     faculty?: string | null;
     phone?: string | null;
     roles: string[];
+    departments?: string[];
+    assigned_categories?: string[];
 };
 export type Category = {
     id: number;

@@ -291,19 +291,19 @@ async def login(request: Request, response: Response):
             conn.close()
             raise HTTPException(status_code=403, detail="Tài khoản đã bị ngừng hoạt động.")
         roles = get_user_roles(c, u["id"], u.get("email"), u.get("student_code"))
+        user_data = {
+            "id": u["id"],
+            "full_name": u["full_name"],
+            "email": u["email"],
+            "student_code": u["student_code"],
+            "class_name": u.get("class_name"),
+            "faculty": u.get("faculty"),
+            "phone": u.get("phone"),
+            "roles": roles,
+        }
+        _attach_user_org(c, user_data)
 
     conn.close()
-
-    user_data = {
-        "id": u["id"],
-        "full_name": u["full_name"],
-        "email": u["email"],
-        "student_code": u["student_code"],
-        "class_name": u.get("class_name"),
-        "faculty": u.get("faculty"),
-        "phone": u.get("phone"),
-        "roles": roles
-    }
 
     sid = str(uuid.uuid4())
     SESSIONS[sid] = u["id"]
@@ -320,8 +320,31 @@ def logout(request: Request, response: Response, user: dict = Depends(require_au
     return {"message": "Đã đăng xuất"}
 
 
+def _attach_user_org(c, u: dict) -> dict:
+    c.execute("""
+        SELECT d.id, d.name
+        FROM department_members dm
+        JOIN departments d ON d.id = dm.department_id
+        WHERE dm.user_id = ? AND dm.is_active = 1 AND d.is_active = 1
+        ORDER BY d.id ASC
+    """, (u["id"],))
+    depts = c.fetchall()
+    u["departments"] = [r[1] for r in depts]
+    if depts:
+        placeholders = ",".join("?" for _ in depts)
+        c.execute(f"SELECT name FROM categories WHERE default_department_id IN ({placeholders}) ORDER BY id ASC", tuple(r[0] for r in depts))
+        u["assigned_categories"] = [r[0] for r in c.fetchall()]
+    else:
+        u["assigned_categories"] = []
+    return u
+
+
 @app.get("/api/me")
 def me(user: dict = Depends(require_auth)):
+    conn, _ = get_connection()
+    c = conn.cursor()
+    _attach_user_org(c, user)
+    conn.close()
     return {"data": user}
 
 
@@ -353,6 +376,7 @@ async def update_me(request: Request, user: dict = Depends(require_auth)):
     c.execute("SELECT id, full_name, email, student_code, class_name, faculty, phone FROM users WHERE id = ?", (user["id"],))
     updated = row_to_dict(c, c.fetchone())
     updated["roles"] = user["roles"]
+    _attach_user_org(c, updated)
     conn.close()
     return {"data": updated}
 
@@ -2026,6 +2050,11 @@ async def create_admin_entity(entity: str, request: Request, user: dict = Depend
             password = hash_pw(data.get("password") or "Password123!")
             is_active = 1 if data.get("is_active", True) else 0
             roles = data.get("roles") or ["STUDENT"]
+            if not isinstance(roles, list) or len(roles) != 1:
+                conn.close()
+                raise HTTPException(status_code=422, detail="Mỗi tài khoản chỉ được gán duy nhất 1 vai trò.")
+            if roles[0] != "STUDENT":
+                student_code = None
 
             c.execute("""
                 INSERT INTO users (full_name, name, email, student_code, password, is_active, created_at)
@@ -2096,6 +2125,12 @@ async def update_admin_entity(entity: str, item_id: int, request: Request, user:
             email = (data.get("email") or "").strip().lower()
             student_code = data.get("student_code") or None
             is_active = 1 if data.get("is_active", True) else 0
+            if "roles" in data:
+                if not isinstance(data["roles"], list) or len(data["roles"]) != 1:
+                    conn.close()
+                    raise HTTPException(status_code=422, detail="Mỗi tài khoản chỉ được gán duy nhất 1 vai trò.")
+                if data["roles"][0] != "STUDENT":
+                    student_code = None
             c.execute("""
                 UPDATE users SET full_name = ?, name = ?, email = ?, student_code = ?, is_active = ?
                 WHERE id = ?

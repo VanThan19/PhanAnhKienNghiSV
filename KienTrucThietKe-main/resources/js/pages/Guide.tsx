@@ -10,6 +10,7 @@ export function Guide({
     user: User;
     account?: boolean;
 }) {
+    const isStudent = user.roles.includes("STUDENT");
     const [fullName, setFullName] = useState(user.full_name || "");
     const [studentCode, setStudentCode] = useState(user.student_code || "");
     const [className, setClassName] = useState(user.class_name || "");
@@ -127,6 +128,37 @@ export function Guide({
                             {user.roles.map((r) => roleLabels[r]).join(", ")}
                         </strong>
                     </p>
+                    {!isStudent && (
+                        <div
+                            style={{
+                                padding: "10px 12px",
+                                borderRadius: 10,
+                                background: "var(--sv-surface-subtle, #f8fafc)",
+                                border: "1px solid var(--sv-border, #e2e8f0)",
+                                marginBottom: 14,
+                                display: "grid",
+                                gap: 4,
+                                fontSize: 13,
+                            }}
+                        >
+                            <div>
+                                <span className="muted">Đơn vị công tác: </span>
+                                <strong>
+                                    {user.departments?.length
+                                        ? user.departments.join(", ")
+                                        : "Quản trị / Điều phối chung"}
+                                </strong>
+                            </div>
+                            {!!user.assigned_categories?.length && (
+                                <div>
+                                    <span className="muted">Lĩnh vực phụ trách: </span>
+                                    <strong>
+                                        {user.assigned_categories.join(", ")}
+                                    </strong>
+                                </div>
+                            )}
+                        </div>
+                    )}
                     <form onSubmit={saveProfile}>
                         <label>
                             Họ và tên
@@ -136,30 +168,40 @@ export function Guide({
                                 onChange={(e) => setFullName(e.target.value)}
                             />
                         </label>
-                        <label>
-                            Mã sinh viên
-                            <input
-                                value={studentCode}
-                                onChange={(e) => setStudentCode(e.target.value)}
-                                placeholder="VD: SV0001"
-                            />
-                        </label>
-                        <label>
-                            Lớp
-                            <input
-                                value={className}
-                                onChange={(e) => setClassName(e.target.value)}
-                                placeholder="VD: KTPM2024"
-                            />
-                        </label>
-                        <label>
-                            Khoa / Viện
-                            <input
-                                value={faculty}
-                                onChange={(e) => setFaculty(e.target.value)}
-                                placeholder="VD: Công nghệ thông tin"
-                            />
-                        </label>
+                        {isStudent && (
+                            <>
+                                <label>
+                                    Mã sinh viên
+                                    <input
+                                        value={studentCode}
+                                        onChange={(e) =>
+                                            setStudentCode(e.target.value)
+                                        }
+                                        placeholder="VD: SV0001"
+                                    />
+                                </label>
+                                <label>
+                                    Lớp
+                                    <input
+                                        value={className}
+                                        onChange={(e) =>
+                                            setClassName(e.target.value)
+                                        }
+                                        placeholder="VD: KTPM2024"
+                                    />
+                                </label>
+                                <label>
+                                    Khoa / Viện
+                                    <input
+                                        value={faculty}
+                                        onChange={(e) =>
+                                            setFaculty(e.target.value)
+                                        }
+                                        placeholder="VD: Công nghệ thông tin"
+                                    />
+                                </label>
+                            </>
+                        )}
                         <label>
                             Số điện thoại
                             <input
